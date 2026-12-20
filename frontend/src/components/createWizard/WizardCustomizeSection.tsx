@@ -47,8 +47,6 @@ import {
   Switch,
 } from '../../ui/settings'
 import { NetworkErrorNotice } from '../NetworkErrorNotice'
-import { hostCapabilities } from '../../lib/hostCapabilities'
-import { PhysicalTarget } from './PhysicalTarget'
 import { NpcapDependency } from '../NpcapDependency'
 
 interface Props {
@@ -181,10 +179,7 @@ export const WizardCustomizeSection: React.FC<Props> = ({
       </SetGroup>
 
       <SetGroup title={tr('step3')}>
-        {opts.source_mode !== 'disk' && hostCapabilities(host).raw_disk && (
-          <PhysicalTarget locale={locale} opts={opts} onChange={onPatchOpts} />
-        )}
-        {opts.physical_disk_id ? null : opts.source_mode !== 'disk' ? (
+        {opts.source_mode !== 'disk' ? (
           <SetRow
             title={tr('diskSize')}
             desc={tr('diskSizeHint')}

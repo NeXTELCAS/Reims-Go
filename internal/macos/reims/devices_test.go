@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
@@ -163,41 +162,6 @@ func TestExtraDiskRejectsAliasAndMissingImage(t *testing.T) {
 	}
 	if _, err := c.PrepareDevices(t.Context(), vm); err == nil {
 		t.Fatal("missing data disk silently ignored")
-	}
-}
-
-func TestPhysicalTargets(t *testing.T) {
-	candidate := host.RawDiskCandidate{DevicePath: `\\.\PhysicalDrive3`, DiskNumber: 3, Identity: "disk-3", Offline: true, SizeBytes: 256 << 30}
-	if got := installDisks([]host.RawDiskCandidate{candidate}); len(got) != 1 {
-		t.Fatalf("eligible disk missing %+v", got)
-	}
-	for _, edit := range []func(*host.RawDiskCandidate){
-		func(d *host.RawDiskCandidate) { d.Offline = false },
-		func(d *host.RawDiskCandidate) { d.ReadOnly = true },
-		func(d *host.RawDiskCandidate) { d.Identity = "" },
-		func(d *host.RawDiskCandidate) { d.PartitionNumber = 1 },
-		func(d *host.RawDiskCandidate) { d.DevicePath = `\\.\PhysicalDrive0` },
-	} {
-		bad := candidate
-		edit(&bad)
-		if len(installDisks([]host.RawDiskCandidate{bad})) != 0 {
-			t.Errorf("unsafe candidate %+v", bad)
-		}
-	}
-	if len(installDisks([]host.RawDiskCandidate{candidate, candidate})) != 0 {
-		t.Fatal("accepted ambiguous hardware identity")
-	}
-	c, vm := devicesClient(t)
-	if err := SavePhysicalBinding(vm.Directory, candidate.Identity); err != nil {
-		t.Fatal(err)
-	}
-	vm.Disk = candidate.DevicePath + " (raw, NVMe)"
-	if err := c.checkPhysicalBinding(vm); err == nil {
-		t.Fatal("legacy runtime accepted physical disk")
-	}
-	args, err := BuildCreateArgs(CreateOpts{Name: "test", MacOS: "tahoe", Offline: true, Disk: candidate.DevicePath, DiskSize: "128G", PhysicalDiskID: candidate.Identity})
-	if err != nil || !slices.Contains(args, "--offline") || !slices.Contains(args, "--macos") || !slices.Contains(args, "in-place") || slices.Contains(args, "--disk-size") || slices.Contains(args, candidate.Identity) {
-		t.Fatalf("create args %q %v", args, err)
 	}
 }
 

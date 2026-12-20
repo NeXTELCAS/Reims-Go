@@ -7,8 +7,6 @@
   "devices.size": "新硬盘容量应在 1 到 65536 GB 之间。",
   "devices.duplicate": "该镜像已用作系统盘或附加设备，请选择其他镜像。",
   "devices.save": "无法保存附加设备配置",
-  "devices.physical": "所选物理盘已变化、联机、只读或无法验证身份。请检查磁盘并重新选择。",
-  "devices.raw_suspend": "物理系统盘无法安全挂起，请关闭虚拟机。",
   "plugin.runtime_settings_skipped": "当前运行时无法应用以下设置：{settings}。切换到支持这些功能的运行时即可使用。",
   "network.log.create_network_prepare": "正在准备网络依赖并检查出口",
   "network.log.mode_applied": "网络模式已应用：{mode}",

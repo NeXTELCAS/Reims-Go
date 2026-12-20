@@ -254,7 +254,6 @@ export const CreateWizard: React.FC<Props> = ({
   const handleSelectSource = (mode: WizardSourceMode) => {
     set({
       source_mode: mode,
-      ...(opts.physical_disk_id ? { disk: '', disk_mode: 'copy', physical_disk_id: undefined } : {}),
       ...(mode === 'apple' ? { macos: 'tahoe' } : {}),
       ...(mode === 'offline' ? { macos: releases?.[0]?.version ?? opts.macos ?? '' } : {}),
       ...(!networkTouched ? { network: mode !== 'offline', network_mode: mode === 'offline' ? 'off' : 'nat', ssh_port: 0 } : {}),
@@ -262,7 +261,7 @@ export const CreateWizard: React.FC<Props> = ({
   }
 
   const macAutoInstaller = autoInstallers.find((p) => !p.guest_families?.length || p.guest_families.includes('macos'))
-  const provisionSupported = legacyDriver && !opts.physical_disk_id && (opts.source_mode === 'offline' || opts.source_mode === 'installer')
+  const provisionSupported = legacyDriver && (opts.source_mode === 'offline' || opts.source_mode === 'installer')
   const autoInstallSupported = provisionSupported && !!macAutoInstaller
   const provisionActive = provisionSupported && autoDraft.enabled
   const autoInstallActive = autoInstallSupported && autoDraft.autoInstall
@@ -278,9 +277,7 @@ export const CreateWizard: React.FC<Props> = ({
   const submitCreate = (slaAccepted: boolean) => {
     if (createBlocked) return
     const payload = buildCreatePayload(effectiveOpts, captureSupported)
-    const retryOpts: CreateOpts = effectiveOpts.physical_disk_id
-      ? { ...effectiveOpts, disk: '', disk_mode: 'copy', physical_disk_id: undefined } : effectiveOpts
-    const savedDraft: WizardDraft = { opts: retryOpts, step: SUMMARY_STEP, manualResolution: manualResolutionPicked }
+    const savedDraft: WizardDraft = { opts: effectiveOpts, step: SUMMARY_STEP, manualResolution: manualResolutionPicked }
     const { finalPayload, autoInstall, provision } = buildSubmitRequests({
       payload, autoDraft, provisionActive, autoInstallActive, macAutoInstaller, activeDriverID: activeDriver?.id, slaAccepted,
     })

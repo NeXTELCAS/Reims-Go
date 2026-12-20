@@ -127,9 +127,6 @@ func (c *Client) LockDiskForWrite(ctx context.Context, vmName, diskPath string) 
 		if err != nil {
 			return nil, err
 		}
-		if err := c.checkPhysicalBinding(VMDetail{Directory: vm.Directory, Disk: diskPath}); err != nil {
-			return nil, err
-		}
 	}
 	release, err := c.LockCoWDisks(ctx, diskPath)
 	if err != nil {
@@ -266,13 +263,10 @@ func (c *Client) createWithDisk(ctx context.Context, o CreateOpts, args []string
 		return err
 	}
 	defer registry()
-	if o.Start || o.PhysicalDiskID != "" {
+	if o.Start {
 		vms, err := readRegisteredVMs(c.registryDir)
 		if err != nil {
 			return err
-		}
-		if o.PhysicalDiskID != "" && c.hasOtherDiskOwner(vms, "", newDiskMatch(disk)) {
-			return errors.New(i18n.T(c.Locale, "devices.duplicate"))
 		}
 		if err := c.checkCoWBackingUse(vms, "", newDiskMatch(disk).matches); err != nil {
 			return err

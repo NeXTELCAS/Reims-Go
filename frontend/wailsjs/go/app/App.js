@@ -374,10 +374,6 @@ export function ListOfflineReleases() {
   return window['go']['app']['App']['ListOfflineReleases']();
 }
 
-export function ListPhysicalInstallDisks() {
-  return window['go']['app']['App']['ListPhysicalInstallDisks']();
-}
-
 export function ListPlugins() {
   return window['go']['app']['App']['ListPlugins']();
 }

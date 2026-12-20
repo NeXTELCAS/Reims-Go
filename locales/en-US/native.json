@@ -7,8 +7,6 @@
   "devices.size": "Choose a new disk size between 1 and 65536 GB.",
   "devices.duplicate": "This image is already in use as a system disk or another device. Choose another image.",
   "devices.save": "Could not save the additional devices",
-  "devices.physical": "The physical disk changed, is online or read-only, or cannot be identified. Check the disk and select it again.",
-  "devices.raw_suspend": "A physical system disk cannot be suspended safely. Shut down the VM.",
   "plugin.runtime_settings_skipped": "The current runtime cannot apply these settings: {settings}. Switch to a runtime that supports them.",
   "network.log.create_network_prepare": "Preparing network dependencies and checking the uplink",
   "network.log.mode_applied": "Network mode applied: {mode}",
