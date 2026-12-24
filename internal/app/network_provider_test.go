@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/i18n"
@@ -239,6 +240,47 @@ func TestSyncProviderVMAttachesMissingAndStaleLinksOnly(t *testing.T) {
 	a.syncProviderVM(t.Context(), vm)
 	if _, _, ok := a.net.providers.get(vmKey("Lab")); ok {
 		t.Fatal("a link whose provider left must be forgotten; the guest stays offline")
+	}
+}
+
+func TestSyncProviderVMReportsOnlyRetryableFailures(t *testing.T) {
+	a, up, _ := newProviderTestApp(t)
+	vm := providerVM{name: "Lab", dir: t.TempDir(), provider: testProviderRef, sock: filepath.Join(t.TempDir(), "u.sock"), mac: "52:54:00:12:34:56", netdev: "reimsbridge0"}
+	up.err = errors.New("sidecar is backing off")
+	if a.syncProviderVM(t.Context(), vm) {
+		t.Fatal("a provider that failed to attach must be retried")
+	}
+	up.err = nil
+	unreadable := vm
+	unreadable.err = errors.New("legacy channel")
+	if !a.syncProviderVM(t.Context(), unreadable) {
+		t.Fatal("an unreadable channel needs a cold start, not a retry")
+	}
+	if !a.syncProviderVM(t.Context(), vm) {
+		t.Fatal("a successful attach needs no retry")
+	}
+}
+
+func TestProviderSyncRetriesFailedPassesWithinItsBudget(t *testing.T) {
+	a := &App{}
+	noWait := func(attempt int) (time.Duration, bool) { return 0, attempt < 3 }
+	passes := 0
+	a.net.providers.syncing = true
+	a.runProviderSync(func(context.Context) bool { passes++; return true }, noWait)
+	if passes != 4 || a.net.providers.syncing {
+		t.Fatalf("a pass that keeps failing runs once plus three retries, then stops: passes=%d syncing=%v", passes, a.net.providers.syncing)
+	}
+	passes = 0
+	a.net.providers.syncing = true
+	a.runProviderSync(func(context.Context) bool { passes++; return passes < 2 }, noWait)
+	if passes != 2 || a.net.providers.syncing {
+		t.Fatalf("retries stop once a pass succeeds: passes=%d", passes)
+	}
+	if d, ok := providerRetryDelay(0); !ok || d != 5*time.Second {
+		t.Fatalf("first retry delay = %v %v", d, ok)
+	}
+	if _, ok := providerRetryDelay(5); ok {
+		t.Fatal("the retry schedule must be finite")
 	}
 }
 

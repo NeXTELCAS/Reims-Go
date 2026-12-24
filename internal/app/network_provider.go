@@ -28,6 +28,17 @@ const (
 	providerSyncTimeout   = 2 * time.Minute
 )
 
+// providerRetryDelay spaces the passes that retry a failed attach: 5 s
+// doubling to 80 s, about two and a half minutes in all. Later registry
+// changes, a Sidecar exit or the repair action in network settings try again
+// after that.
+func providerRetryDelay(attempt int) (time.Duration, bool) {
+	if attempt < 0 || attempt >= 5 {
+		return 0, false
+	}
+	return (5 * time.Second) << attempt, true
+}
+
 // NetworkProviderInfo is one plugin uplink a VM can use as its network.
 type NetworkProviderInfo struct {
 	Ref         string `json:"ref"`
@@ -61,6 +72,7 @@ type providerLinks struct {
 	epochs  map[string]uint64
 	syncing bool
 	again   bool
+	wake    chan struct{}
 }
 
 // ListNetworkProviders lists the plugin uplinks a VM can use.
@@ -302,7 +314,8 @@ func (a *App) describeProviderNetwork(result *VMNetworkSettings, name, provider 
 
 // requestProviderSync attaches running provider VMs again after the plugin
 // registry changed or a provider's Sidecar exited. Requests that arrive during
-// a pass run one more pass.
+// a pass run one more pass. A pass that could not attach a VM, for example
+// while its Sidecar backs off after a crash, is retried on a bounded schedule.
 func (a *App) requestProviderSync(exitedPlugin string) {
 	l := &a.net.providers
 	if exitedPlugin != "" {
@@ -312,68 +325,120 @@ func (a *App) requestProviderSync(exitedPlugin string) {
 	if l.syncing {
 		l.again = true
 		l.mu.Unlock()
+		l.poke()
 		return
 	}
 	l.syncing = true
 	l.mu.Unlock()
-	go func() {
-		for {
-			ctx, cancel := context.WithTimeout(context.Background(), providerSyncTimeout)
-			a.syncProviderNetworks(ctx)
-			cancel()
-			l.mu.Lock()
-			if !l.again {
-				l.syncing = false
-				l.mu.Unlock()
-				return
-			}
-			l.again = false
-			l.mu.Unlock()
-		}
-	}()
+	go a.runProviderSync(a.syncProviderNetworks, providerRetryDelay)
 }
 
-func (a *App) syncProviderNetworks(ctx context.Context) {
-	if !a.dataRootUsable() || (len(a.registeredNetworkProviders()) == 0 && !a.net.providers.any()) {
-		return
-	}
-	for _, vm := range a.runningProviderVMs(ctx) {
-		if ctx.Err() != nil {
+func (a *App) runProviderSync(pass func(context.Context) bool, delay func(int) (time.Duration, bool)) {
+	l := &a.net.providers
+	retry := 0
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), providerSyncTimeout)
+		failed := pass(ctx)
+		cancel()
+		wait, retryLeft := delay(retry)
+		l.mu.Lock()
+		again := l.again
+		l.again = false
+		if !again && (!failed || !retryLeft) {
+			l.syncing = false
+			l.mu.Unlock()
 			return
 		}
-		a.syncProviderVM(ctx, vm)
+		l.mu.Unlock()
+		if again {
+			retry = 0
+			continue
+		}
+		l.waitPoke(wait)
+		retry++
 	}
 }
 
-func (a *App) syncProviderVM(ctx context.Context, vm providerVM) {
+// poke wakes a sync that waits to retry, so a new request runs at once.
+func (l *providerLinks) poke() {
+	l.mu.Lock()
+	if l.wake == nil {
+		l.wake = make(chan struct{}, 1)
+	}
+	wake := l.wake
+	l.mu.Unlock()
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
+func (l *providerLinks) waitPoke(d time.Duration) {
+	l.mu.Lock()
+	if l.wake == nil {
+		l.wake = make(chan struct{}, 1)
+	}
+	wake := l.wake
+	l.mu.Unlock()
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-wake:
+	}
+}
+
+// syncProviderNetworks reports whether a provider VM could not be attached
+// and is worth another pass.
+func (a *App) syncProviderNetworks(ctx context.Context) bool {
+	if !a.dataRootUsable() || (len(a.registeredNetworkProviders()) == 0 && !a.net.providers.any()) {
+		return false
+	}
+	failed := false
+	for _, vm := range a.runningProviderVMs(ctx) {
+		if ctx.Err() != nil {
+			return true
+		}
+		if !a.syncProviderVM(ctx, vm) {
+			failed = true
+		}
+	}
+	return failed
+}
+
+// syncProviderVM reports false when an active provider failed to attach the
+// VM. A missing provider or an unreadable channel is not retried: the first
+// comes back through the registry, the second needs a cold start.
+func (a *App) syncProviderVM(ctx context.Context, vm providerVM) bool {
 	key := vmKey(vm.name)
 	loc := a.locale()
 	if _, err := a.requireNetworkProvider(vm.provider); err != nil {
 		if _, had := a.net.providers.take(key); had {
 			a.emitVMLog(vm.name, networkmsg.Text(loc, "log.provider_lost"))
 		}
-		return
+		return true
 	}
 	link, _, linked := a.net.providers.get(key)
 	if linked && !link.stale && link.provider == vm.provider {
-		return
+		return true
 	}
 	if linked && link.stale {
 		// The Sidecar that served the link is gone; its listener went with it.
 		// A link to another provider is released by the attach below.
 		a.net.providers.take(key)
 	}
-	err := vm.err
-	if err == nil {
-		err = a.attachProviderNetwork(ctx, vm.name, vm.provider, vm.sock, vm.mac)
+	if vm.err != nil {
+		a.emitVMLog(vm.name, networkmsg.Text(loc, "log.provider_restore_failed")+" "+networkmsg.Localize(vm.err, loc).Error())
+		return true
 	}
-	if err != nil {
+	if err := a.attachProviderNetwork(ctx, vm.name, vm.provider, vm.sock, vm.mac); err != nil {
 		a.emitVMLog(vm.name, networkmsg.Text(loc, "log.provider_restore_failed")+" "+networkmsg.Localize(err, loc).Error())
-		return
+		return false
 	}
 	if q, err := qmp.Dial(ctx, "unix", qmp.SocketPath(vm.dir)); err == nil {
 		_ = qmp.CycleLink(ctx, q, vm.netdev, 2*time.Second)
 		_ = q.Close()
 	}
 	a.emitVMLog(vm.name, networkmsg.Text(loc, "log.provider_restored"))
+	return true
 }

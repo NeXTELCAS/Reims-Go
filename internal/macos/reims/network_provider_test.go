@@ -122,7 +122,9 @@ func TestHasOtherNetworkPath(t *testing.T) {
 	}{
 		{"nothing", "", false},
 		{"main card", JoinShellArgs(card), false},
-		{"stale management card", JoinShellArgs(append(append([]string{}, card...), mgmt...)), false},
+		{"management card written by hand", JoinShellArgs(append(append([]string{}, card...), mgmt...)), true},
+		{"device bound to a hand-written netdev", JoinShellArgs(append(append([]string{}, card...), "-device", "virtio-net-pci,netdev=reimstools-net")), true},
+		{"disk device", JoinShellArgs(append(append([]string{}, card...), "-device", "nvme,id=d0,drive=d0")), false},
 		{"no default nic", "-nic none", false},
 		{"added NAT card", JoinShellArgs(append(append([]string{}, card...), extraNAT...)), true},
 		{"custom netdev", "-netdev tap,id=lan0,ifname=tap0 -device e1000,netdev=lan0", true},

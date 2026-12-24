@@ -103,9 +103,10 @@ func ProviderChannel(d VMDetail, record NetworkRecord, tmpDir string, sealed boo
 }
 
 // HasOtherNetworkPath reports whether extra gives the guest a network other
-// than the main card, such as an added NAT card or a custom netdev. A VM whose
-// only uplink is a plugin must have none. Guest Tools' management card is not
-// counted: the start hook never attaches it in provider mode.
+// than the main card, such as an added NAT card, a custom netdev or a device
+// bound to one. A VM whose only uplink is a plugin must have none. Guest
+// Tools' IDs get no exception: the host never attaches its management card in
+// provider mode and strips it when switching, so one here was written by hand.
 func HasOtherNetworkPath(extra string) bool {
 	args, err := ShellArgs(extra)
 	if err != nil {
@@ -113,7 +114,7 @@ func HasOtherNetworkPath(extra string) bool {
 	}
 	for i := 0; i < len(args); i++ {
 		option, value, inline := strings.Cut(args[i], "=")
-		if option != "-netdev" && option != "-nic" && option != "-net" {
+		if option != "-netdev" && option != "-nic" && option != "-net" && option != "-device" {
 			continue
 		}
 		if !inline {
@@ -123,14 +124,19 @@ func HasOtherNetworkPath(extra string) bool {
 			i++
 			value = args[i]
 		}
-		if option != "-netdev" {
+		switch option {
+		case "-nic", "-net":
 			if value != "none" {
 				return true
 			}
-			continue
-		}
-		if id := qemuField(value, "id"); id != PacketBridgeID && !guestNetworkIDs[id] {
-			return true
+		case "-netdev":
+			if qemuField(value, "id") != PacketBridgeID {
+				return true
+			}
+		default:
+			if netdev := qemuField(value, "netdev"); netdev != "" && netdev != PacketBridgeID {
+				return true
+			}
 		}
 	}
 	return false
