@@ -93,7 +93,12 @@ func linkDir(t *testing.T, target, link string) {
 		}
 		return
 	}
-	if err := os.Symlink(target, link); err != nil {
+	// A relative target would resolve against the link's folder and dangle.
+	abs, err := filepath.Abs(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(abs, link); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -105,6 +110,9 @@ func TestRemoveStaleRefusesASocketBehindALinkedDirectory(t *testing.T) {
 	link := filepath.Join(socketDir(t), "l")
 	linkDir(t, real, link)
 	t.Cleanup(func() { _ = os.Remove(link) })
+	if !exists(filepath.Join(link, "u.sock")) {
+		t.Fatal("the link does not reach the socket")
+	}
 	if err := RemoveStale(filepath.Join(link, "u.sock")); !errors.Is(err, ErrUnmanaged) || !exists(sock) {
 		t.Fatalf("a socket reached through a link must stay: %v", err)
 	}
@@ -118,7 +126,7 @@ func TestRemoveStaleKeepsALinkToAnotherSocket(t *testing.T) {
 	target := filepath.Join(dir, "other.sock")
 	listen(t, target)
 	link := filepath.Join(dir, "u.sock")
-	if err := os.Symlink(target, link); err != nil {
+	if err := os.Symlink(filepath.Base(target), link); err != nil {
 		t.Fatal(err)
 	}
 	if err := RemoveStale(link); !errors.Is(err, ErrUnmanaged) || !exists(link) || !exists(target) {
