@@ -193,6 +193,9 @@ func (a *App) uplinks() netuplink.Service {
 	return service
 }
 
+// ListNetworkProviders lists the plugin uplinks a VM can use.
+func (a *App) ListNetworkProviders() []netuplink.ProviderInfo { return a.uplinks().List() }
+
 // ARM-only installations have no reims-ctl. Always check the full driver inventory,
 // and additionally lock reims-ctl VMs whenever that runtime is installed.
 func (a *App) ensureNpcap(ctx context.Context, c networkControlClient, heldDirs ...string) error {

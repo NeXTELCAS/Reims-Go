@@ -73,9 +73,9 @@ func codedError(t *testing.T, err error, code string) {
 	}
 }
 
-func TestNetworkProvidersFollowThePlugin(t *testing.T) {
+func TestListNetworkProvidersFollowsThePlugin(t *testing.T) {
 	a, mgr := newProviderTestApp(t)
-	got := a.uplinks().List()
+	got := a.ListNetworkProviders()
 	if len(got) != 1 || got[0].Ref != testProviderRef || got[0].PluginID != "test.uplink" || got[0].Title != "SOCKS gateway" {
 		t.Fatalf("providers = %+v", got)
 	}
@@ -83,7 +83,7 @@ func TestNetworkProvidersFollowThePlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	mgr.Registry().Reconcile(t.Context())
-	if got := a.uplinks().List(); len(got) != 0 {
+	if got := a.ListNetworkProviders(); len(got) != 0 {
 		t.Fatalf("a disabled plugin must leave no provider, got %+v", got)
 	}
 	_, err := a.uplinks().Require(testProviderRef)
